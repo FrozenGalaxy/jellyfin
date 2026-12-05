@@ -26,7 +26,7 @@ Download the official NVIDIA toolkit-only runfile:
 ```sh
 curl -fL 'https://developer.download.nvidia.com/compute/cuda/12.8.1/local_installers/cuda_12.8.1_570.124.06_linux.run' -o /tmp/cuda_12.8.1_570.124.06_linux.run
 echo '228f6bcaf5b7618d032939f431914fc92d0e5ed39ebe37098a24502f26a19797  /tmp/cuda_12.8.1_570.124.06_linux.run' | sha256sum -c -
-sh /tmp/cuda_12.8.1_570.124.06_linux.run --silent --toolkit --toolkitpath=/opt/codex/ffmpeg-git/.toolchains/cuda-12.8.1 --override --no-man-page
+sh /tmp/cuda_12.8.1_570.124.06_linux.run --silent --toolkit --toolkitpath=/home/frozen/ffjellystuff/ffmpeg/aur-ffmpeg-git-p400-jellyfin/.toolchains/cuda-12.8.1 --override --no-man-page
 ```
 
 This installs toolkit files side by side under the FFmpeg checkout; do not pass
@@ -34,8 +34,8 @@ This installs toolkit files side by side under the FFmpeg checkout; do not pass
 Apply the local header adjustment after toolkit extraction:
 
 ```sh
-cd /opt/codex/ffmpeg-git/.toolchains/cuda-12.8.1/targets/x86_64-linux/include/crt
-patch -p0 -i /opt/codex/jellyfin/mods/ffmpeg/patches/cuda-12.8.1-host-noexcept.patch
+cd /home/frozen/ffjellystuff/ffmpeg/aur-ffmpeg-git-p400-jellyfin/.toolchains/cuda-12.8.1/targets/x86_64-linux/include/crt
+patch -p0 -i /home/frozen/ffjellystuff/jellyfin/FrozenGalaxy-jellyfin-vulkan_tonemap/mods/ffmpeg/patches/cuda-12.8.1-host-noexcept.patch
 ```
 
 The build requires the installed `gcc14` package and sets `NVCC_CCBIN` to
@@ -44,7 +44,7 @@ The build requires the installed `gcc14` package and sets `NVCC_CCBIN` to
 
 ## Build and verify without installing
 
-In `/opt/codex/ffmpeg-git`, `makepkg -f` builds the package archive but does not
+In `/home/frozen/ffjellystuff/ffmpeg/aur-ffmpeg-git-p400-jellyfin`, `makepkg -f` builds the package archive but does not
 install it. The package installs only its own `ffmpeg` and `ffprobe` under
 `/usr/lib/jellyfin-ffmpeg/`; it does not provide/conflict with system FFmpeg or
 replace system x264/x265 libraries. The application dynamically links host
@@ -56,7 +56,7 @@ As of 2026-12-05, the installed `ffmpeg-git-jellyfin` package is still
 does **not** contain `tonemap_cuda`. The corrected `pkgrel=5` archive was built
 from the already-verified FFmpeg build tree and its embedded binary was
 rechecked with the P400/R580 CUDA and Vulkan smoke transcodes. That archive is
-at `/opt/codex/ffmpeg-git/ffmpeg-git-jellyfin-9.2.r129527.gaf5109d99c-5-x86_64.pkg.tar.zst`
+at `/home/frozen/ffjellystuff/ffmpeg/aur-ffmpeg-git-p400-jellyfin/ffmpeg-git-jellyfin-9.2.r129527.gaf5109d99c-5-x86_64.pkg.tar.zst`
 and has not been installed. Check the filter list rather than relying on the
 version banner when confirming an installation.
 

@@ -44,14 +44,17 @@ Git source on each `makepkg` source update, then applies the two files under
 Both patches were dry-run against the exact cached AUR source commits
 (`6b786b36eed4` for the server and `0ba6ca616421` for the web client).
 
-To update the feature after rebasing `/opt/codex/jellyfin` onto upstream:
+To update the feature after rebasing
+`/home/frozen/ffjellystuff/jellyfin/FrozenGalaxy-jellyfin-vulkan_tonemap` onto
+upstream:
 
 1. Rebuild `mods/patches/jellyfin-server.patch` from the server feature commit.
 2. Rebuild `mods/patches/jellyfin-web.patch` from the web feature commit.
 3. Commit both patch files and any documentation changes to
    `vulkan_tonemap`.
 4. Push that branch to `origin` (the FrozenGalaxy fork).
-5. In `/home/frozen/jellyfin-git`, run the usual source refresh and `makepkg`.
+5. In `/home/frozen/ffjellystuff/jellyfin/aur-jellyfin-git`, run the usual
+   source refresh and `makepkg`.
 
 Before rebasing, inspect `git status` in both source repositories and preserve
 local changes. The AUR package currently has a user-owned `pkgver` edit; do not

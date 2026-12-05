@@ -11,7 +11,9 @@ source change is also committed on branch `vulkan_tonemap` in this repository.
   its patch is stored here so the AUR recipe can fetch both patches from the
   Jellyfin fork branch.
 - Fork: `https://github.com/FrozenGalaxy/jellyfin`, branch `vulkan_tonemap`.
-- AUR checkout remains on its existing branch. Its `prepare()` step fetches the
+- AUR checkout is stored at
+  `/home/frozen/ffjellystuff/jellyfin/aur-jellyfin-git` and remains on its
+  existing branch. Its `prepare()` step fetches the
   fork branch and applies the server and dashboard patch files to the current
   upstream source checkouts.
 - FFmpeg remains at upstream Git snapshot `c707d0ca3164` (FFmpeg 9.2 development
@@ -30,18 +32,18 @@ source change is also committed on branch `vulkan_tonemap` in this repository.
 - `docs/` records implementation, verification, toolchain recovery, and deferred
   Vulkan Video work.
 - `aur/PKGBUILD-current` is a snapshot of the modified AUR recipe. The live
-  recipe is `/home/frozen/jellyfin-git/PKGBUILD`.
+  recipe is `/home/frozen/ffjellystuff/jellyfin/aur-jellyfin-git/PKGBUILD`.
 
 ## Recovery
 
 Clone the fork branch to restore the Jellyfin working tree:
 
 ```sh
-git clone --branch vulkan_tonemap https://github.com/FrozenGalaxy/jellyfin.git /opt/codex/jellyfin
+git clone --branch vulkan_tonemap https://github.com/FrozenGalaxy/jellyfin.git /home/frozen/ffjellystuff/jellyfin/FrozenGalaxy-jellyfin-vulkan_tonemap
 ```
 
 The associated Jellyfin-Web patch remains in
-`/opt/codex/jellyfin/mods/patches/jellyfin-web.patch`; it is not necessary to
+`/home/frozen/ffjellystuff/jellyfin/FrozenGalaxy-jellyfin-vulkan_tonemap/mods/patches/jellyfin-web.patch`; it is not necessary to
 switch the AUR checkout to either feature branch. Restore the AUR recipe from
 `mods/aur/PKGBUILD-current` only if its local copy is lost.
 
