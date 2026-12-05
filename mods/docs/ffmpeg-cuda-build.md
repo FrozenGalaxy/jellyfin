@@ -21,6 +21,11 @@ verified here with this FFmpeg-generated PTX and this driver.
 
 ## Restore the isolated toolkit
 
+The local CUDA toolkit and FFmpeg build tree were removed after producing and
+verifying the `pkgrel=5` package to save disk space. Restore the toolkit with
+the following commands before rebuilding; the FFmpeg AUR recipe intentionally
+fails with a clear message if it is absent.
+
 Download the official NVIDIA toolkit-only runfile:
 
 ```sh

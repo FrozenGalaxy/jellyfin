@@ -17,8 +17,10 @@ source change is also committed on branch `vulkan_tonemap` in this repository.
   fork branch and applies the server and dashboard patch files to the current
   upstream source checkouts.
 - FFmpeg remains at upstream Git snapshot `c707d0ca3164` (FFmpeg 9.2 development
-  snapshot). CUDA 12.8.1 is only the isolated build toolkit; no system FFmpeg,
-  driver, or CUDA package was downgraded or replaced by this work.
+  snapshot), built using CUDA 12.8.1. The local toolkit/build cache was removed
+  after producing the verified package; restore it using the instructions in
+  `docs/ffmpeg-cuda-build.md` before rebuilding. No system FFmpeg, driver, or
+  CUDA package was downgraded or replaced by this work.
 
 ## Files
 
