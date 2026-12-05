@@ -333,6 +333,12 @@ namespace MediaBrowser.Controller.MediaEncoding
                    && _mediaEncoder.SupportsFilter("flip_vulkan");
         }
 
+        private bool IsVulkanTonemappingSupported()
+        {
+            return _mediaEncoder.SupportsHwaccel("vulkan")
+                   && _mediaEncoder.SupportsFilter("libplacebo");
+        }
+
         private bool IsVideoToolboxFullSupported()
         {
             return _mediaEncoder.SupportsHwaccel("videotoolbox")
@@ -1160,8 +1166,26 @@ namespace MediaBrowser.Controller.MediaEncoding
                     return string.Empty;
                 }
 
+                var useVulkanTonemapping = options.TonemappingBackend == TonemappingBackend.vulkan
+                    && IsVulkanTonemappingSupported()
+                    && IsVulkanHwTonemapAvailable(state, options);
+                if (useVulkanTonemapping)
+                {
+                    // Derive CUDA from the NVIDIA Vulkan device so CUDA/Vulkan image
+                    // transfers use the same GPU context. CUDA cannot import
+                    // multi-plane Vulkan YUV images, so disable them at device creation.
                 args.Append(GetCudaDeviceArgs(0, CudaAlias))
-                     .Append(GetFilterHwDeviceArgs(CudaAlias));
+                    .Append(" -init_hw_device vulkan=")
+                    .Append(VulkanAlias)
+                    .Append('@')
+                    .Append(CudaAlias)
+                        .Append(GetFilterHwDeviceArgs(VulkanAlias));
+                }
+                else
+                {
+                    args.Append(GetCudaDeviceArgs(0, CudaAlias))
+                        .Append(GetFilterHwDeviceArgs(CudaAlias));
+                }
             }
             else if (optHwaccelType == HardwareAccelerationType.amf)
             {
@@ -4090,7 +4114,10 @@ namespace MediaBrowser.Controller.MediaEncoding
 
             var doubleRateDeint = options.DeinterlaceDoubleRate && (state.VideoStream?.ReferenceFrameRate ?? 60) <= 30;
             var doDeintH2645 = IsDeinterlaceAvailable(state);
-            var doCuTonemap = IsHwTonemapAvailable(state, options);
+            var doVkTonemap = options.TonemappingBackend == TonemappingBackend.vulkan
+                && IsVulkanTonemappingSupported()
+                && IsVulkanHwTonemapAvailable(state, options);
+            var doCuTonemap = !doVkTonemap && IsHwTonemapAvailable(state, options);
 
             var hasSubs = state.SubtitleStream is not null && ShouldEncodeSubtitle(state);
             var hasTextSubs = hasSubs && state.SubtitleStream.IsTextSubtitleStream;
@@ -4111,7 +4138,7 @@ namespace MediaBrowser.Controller.MediaEncoding
             /* Make main filters for video stream */
             var mainFilters = new List<string>();
 
-            mainFilters.Add(GetOverwriteColorPropertiesParam(state, doCuTonemap));
+            mainFilters.Add(GetOverwriteColorPropertiesParam(state, doCuTonemap || doVkTonemap));
 
             if (isSwDecoder)
             {
@@ -4123,14 +4150,14 @@ namespace MediaBrowser.Controller.MediaEncoding
                     mainFilters.Add(swDeintFilter);
                 }
 
-                var outFormat = doCuTonemap ? "p010le" : "yuv420p";
+                var outFormat = doCuTonemap || doVkTonemap ? "p010le" : "yuv420p";
                 var swScaleFilter = GetSwScaleFilter(state, options, vidEncoder, swpInW, swpInH, threeDFormat, reqW, reqH, reqMaxW, reqMaxH);
                 // sw scale
                 mainFilters.Add(swScaleFilter);
                 mainFilters.Add($"format={outFormat}");
 
                 // sw => hw
-                if (doCuTonemap)
+                if (doCuTonemap || doVkTonemap)
                 {
                     mainFilters.Add("hwupload=derive_device=cuda");
                 }
@@ -4153,21 +4180,32 @@ namespace MediaBrowser.Controller.MediaEncoding
                 }
 
                 var isRext = IsVideoStreamHevcRext(state);
-                var outFormat = doCuTonemap ? (isRext ? "p010" : string.Empty) : "yuv420p";
+                var outFormat = doCuTonemap || doVkTonemap ? (isRext ? "p010" : string.Empty) : "yuv420p";
                 var hwScaleFilter = GetHwScaleFilter("scale", "cuda", outFormat, false, swpInW, swpInH, reqW, reqH, reqMaxW, reqMaxH);
                 // hw scale
                 mainFilters.Add(hwScaleFilter);
             }
 
             // hw tonemap
-            if (doCuTonemap)
+            if (doVkTonemap)
+            {
+                // CUDA/NVDEC frames can be imported by Vulkan when the Vulkan device
+                // was initialized with disable_multiplane=1. libplacebo performs the
+                // tone map on Vulkan, then the frame is imported back into CUDA for
+                // NVENC or the existing CUDA subtitle overlay path.
+                mainFilters.Add("hwupload=derive_device=vulkan");
+                mainFilters.Add(GetLibplaceboFilter(options, "nv12", true, swpInW, swpInH, reqW, reqH, reqMaxW, reqMaxH, isMjpegEncoder));
+                mainFilters.Add("format=vulkan");
+                mainFilters.Add("hwupload=derive_device=cuda");
+            }
+            else if (doCuTonemap)
             {
                 var tonemapFilter = GetHwTonemapFilter(options, "cuda", "yuv420p", isMjpegEncoder);
                 mainFilters.Add(tonemapFilter);
             }
 
             var memoryOutput = false;
-            var isUploadForCuTonemap = isSwDecoder && doCuTonemap;
+            var isUploadForCuTonemap = isSwDecoder && (doCuTonemap || doVkTonemap);
             if ((isNvDecoder && isSwEncoder) || (isUploadForCuTonemap && hasSubs))
             {
                 memoryOutput = true;

@@ -31,6 +31,7 @@ public class EncodingOptions
         VaapiDevice = "/dev/dri/renderD128";
         QsvDevice = string.Empty;
         EnableTonemapping = false;
+        TonemappingBackend = TonemappingBackend.automatic;
         EnableVppTonemapping = false;
         EnableVideoToolboxTonemapping = false;
         TonemappingAlgorithm = TonemappingAlgorithm.bt2390;
@@ -154,6 +155,11 @@ public class EncodingOptions
     /// Gets or sets a value indicating whether tonemapping is enabled.
     /// </summary>
     public bool EnableTonemapping { get; set; }
+
+    /// <summary>
+    /// Gets or sets the hardware tone-mapping backend.
+    /// </summary>
+    public TonemappingBackend TonemappingBackend { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether VPP tonemapping is enabled.

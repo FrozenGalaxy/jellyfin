@@ -101,6 +101,11 @@ public class EncodingOptionsDto
     public bool EnableTonemapping { get; set; }
 
     /// <summary>
+    /// Gets or sets the hardware tone-mapping backend.
+    /// </summary>
+    public TonemappingBackend TonemappingBackend { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether VPP tonemapping is enabled.
     /// </summary>
     public bool EnableVppTonemapping { get; set; }
