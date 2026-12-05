@@ -1,0 +1,109 @@
+diff --git a/src/10-versions.sh b/src/10-versions.sh
+index 89b7bad..92e4dd2 100644
+--- a/src/10-versions.sh
++++ b/src/10-versions.sh
+@@ -160,7 +160,7 @@ VER_LIBPLACEBO=("7.387.0" "f9e62d3774a9c4cfd198ec3abaa88294aaade2e31c04d5ab02bcf
+ VER_LIBPLACEBO_JINJA=("3.1.6" "2074b22a72caa65474902234b320d73463d6d4c223ee49f4b433495758356337")
+ VER_LIBPLACEBO_MARKUPSAFE=("3.0.3" "f1d9d06c34515dd3ad210ec769da613057b536d11d6c039183b87757a883a254")
+ VER_LIBPLACEBO_FAST_FLOAT=("8.2.2" "e64b5fff88e04959154adbd5fb83331d91f2e04ac06454671cdfcbdff172b158")
+-VER_NV_CODEC=("13.1.15.0" "52532ceade3d5c1af62624986f13cf01b63c910576b08c0c278756c5e4b41ad0")
++VER_NV_CODEC=("13.0.19.1" "eab9d02d461035a4baded23d4f2e2834e5b17934820b79cea45baaf0c85383eb")
+ # vaapi is a marker package: nothing is downloaded, so it has no checksum.
+ VER_VAAPI=("1" "")
+ VER_AMF=("1.5.3" "eb7d7d14c239117478f229cf174dc359fa2ba1e0817a7cb16277cc5251709f0f")
+diff --git a/src/95-ffmpeg.sh b/src/95-ffmpeg.sh
+index efe472b..bf52d36 100644
+--- a/src/95-ffmpeg.sh
++++ b/src/95-ffmpeg.sh
+@@ -3,17 +3,13 @@
+ ## FFmpeg
+ ##
+ 
+-# --extra-version is appended to whatever version string ffmpeg derives for
+-# itself, and it used to be passed unconditionally. e24c341 ("version display
+-# fix") restricted it to macOS because on Linux the result was a doubled/wrong
+-# version in `ffmpeg -version`; on macOS it is what makes the version show up at
+-# all. Linux builds therefore intentionally carry no extra version tag. See also
+-# the .git -> .git.bak dance below, which keeps ffmpeg from describing *this*
+-# repository instead of its own tree.
+-
+-EXTRA_VERSION=""
++# Keep FFmpeg's version number from the source dynamic and add only the Jellyfin
++# suffix. Jellyfin's current validator accepts newer FFmpeg versions and falls
++# back to the libav versions for Git snapshots.
++
++EXTRA_VERSION="Jellyfin"
+ if [[ "$OSTYPE" == "darwin"* ]]; then
+-    EXTRA_VERSION="${FFMPEG_VERSION}"
++    EXTRA_VERSION="${FFMPEG_VERSION}-Jellyfin"
+ fi
+ 
+ if [ -d "$CWD/.git" ]; then
+@@ -40,12 +36,20 @@ CURRENT_PACKAGE_NAME="ffmpeg"
+ # ffmpeg_tarball_url in 30-helpers.sh builds the actual download URL from
+ # FFMPEG_VERSION; the local filename here just needs to carry the version too,
+ # so a cached tarball from a previous run is never mistaken for this one.
+-if [ "$FFMPEG_VERSION" = "snapshot" ]; then
+-    FFMPEG_ARCHIVE="FFmpeg-snapshot.tar.bz2"
++if [ -n "${FFMPEG_SOURCE_DIR_OVERRIDE:-}" ]; then
++    cd "$FFMPEG_SOURCE_DIR_OVERRIDE"
+ else
+-    FFMPEG_ARCHIVE="FFmpeg-release-$FFMPEG_VERSION.tar.gz"
++    if [ "$FFMPEG_VERSION" = "snapshot" ]; then
++        FFMPEG_ARCHIVE="FFmpeg-snapshot.tar.bz2"
++    else
++        FFMPEG_ARCHIVE="FFmpeg-release-$FFMPEG_VERSION.tar.gz"
++    fi
++    download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
++fi
++
++if [ -n "${JELLYFIN_CHROMIUM_PATCH:-}" ]; then
++    patch -Np1 -i "$JELLYFIN_CHROMIUM_PATCH"
+ fi
+-download "$(ffmpeg_tarball_url "$FFMPEG_VERSION")" "$FFMPEG_ARCHIVE"
+ 
+ # Keyed on X11 actually being absent, not on the architecture: an Intel Mac with
+ # XQuartz keeps x11grab/xcbgrab/xv. vaapi needs no disable - build_vaapi() in
+diff --git a/src/packages/80-hwaccel.sh b/src/packages/80-hwaccel.sh
+index 36e6294..f2840fd 100644
+--- a/src/packages/80-hwaccel.sh
++++ b/src/packages/80-hwaccel.sh
+@@ -252,16 +252,22 @@ build_libplacebo() {
+ build_nv_codec() {
+     if [[ ! "$OSTYPE" == "linux-gnu" ]]; then return; fi
+ 
++    # NVENC/NVDEC use the installed NVIDIA driver through dlopen and do not
++    # require the CUDA toolkit or nvcc. Build matching headers unconditionally;
++    # the CUDA filters below remain optional when a toolkit is present.
++    if build "nv-codec" "${VER_NV_CODEC[0]}"; then
++        download "https://github.com/FFmpeg/nv-codec-headers/releases/download/n$CURRENT_PACKAGE_VERSION/nv-codec-headers-$CURRENT_PACKAGE_VERSION.tar.gz"
++        execute make PREFIX="${WORKSPACE}"
++        execute make PREFIX="${WORKSPACE}" install
++        build_done "nv-codec" "$CURRENT_PACKAGE_VERSION"
++    fi
++    CONFIGURE_OPTIONS+=("--enable-cuvid" "--enable-nvdec" "--enable-nvenc" "--enable-ffnvcodec")
++
+     if command_exists "nvcc"; then
+-        if build "nv-codec" "${VER_NV_CODEC[0]}"; then
+-            download "https://github.com/FFmpeg/nv-codec-headers/releases/download/n$CURRENT_PACKAGE_VERSION/nv-codec-headers-$CURRENT_PACKAGE_VERSION.tar.gz"
+-            execute make PREFIX="${WORKSPACE}"
+-            execute make PREFIX="${WORKSPACE}" install
+-            build_done "nv-codec" "$CURRENT_PACKAGE_VERSION"
+-        fi
+        local cuda_root="${CUDA_HOME:-/usr/local/cuda}"
+        CFLAGS+=" -I${cuda_root}/include"
+        LDFLAGS+=" -L${cuda_root}/lib64"
+-        CONFIGURE_OPTIONS+=("--enable-cuda-nvcc" "--enable-cuvid" "--enable-nvdec" "--enable-nvenc" "--enable-cuda-llvm" "--enable-ffnvcodec")
++        CONFIGURE_OPTIONS+=("--enable-cuda-nvcc" "--enable-cuda-llvm")
+ 
+         # if [ -z "$LDEXEFLAGS" ]; then
+         #   CONFIGURE_OPTIONS+=("--enable-libnpp") # Only libnpp cannot be statically linked.
+@@ -297,8 +302,6 @@ build_nv_codec() {
+             export CUDA_COMPUTE_CAPABILITY
+         fi
+         CONFIGURE_OPTIONS+=("--nvccflags=-ccbin ${NVCC_CCBIN:-/usr/bin/g++-14} -gencode arch=compute_$CUDA_COMPUTE_CAPABILITY,code=sm_$CUDA_COMPUTE_CAPABILITY -O2")
+-    else
+-        CONFIGURE_OPTIONS+=("--disable-ffnvcodec")
+     fi
+ }
+ 

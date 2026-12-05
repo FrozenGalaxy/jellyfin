@@ -1,0 +1,226 @@
+From 37f68e1e31a13a2d6eed083b39428322cb9bb1ed Mon Sep 17 00:00:00 2001
+From: Codex <codex@local>
+Date: Sat, 5 Dec 2026 17:41:40 +0100
+Subject: [PATCH] Add selectable Vulkan tonemapping for NVIDIA
+
+---
+ Jellyfin.Api/Helpers/ConfigurationMapper.cs   |  2 +
+ .../MediaEncoding/EncodingHelper.cs           | 54 ++++++++++++++++---
+ .../Configuration/EncodingOptions.cs          |  6 +++
+ .../Configuration/EncodingOptionsDto.cs       |  5 ++
+ .../Entities/TonemappingBackend.cs            | 24 +++++++++
+ 5 files changed, 83 insertions(+), 8 deletions(-)
+ create mode 100644 MediaBrowser.Model/Entities/TonemappingBackend.cs
+
+diff --git a/Jellyfin.Api/Helpers/ConfigurationMapper.cs b/Jellyfin.Api/Helpers/ConfigurationMapper.cs
+index 8cfb847177..0ea644a878 100644
+--- a/Jellyfin.Api/Helpers/ConfigurationMapper.cs
++++ b/Jellyfin.Api/Helpers/ConfigurationMapper.cs
+@@ -170,6 +170,7 @@ public static class ConfigurationMapper
+             VaapiDevice = options.VaapiDevice,
+             QsvDevice = options.QsvDevice,
+             EnableTonemapping = options.EnableTonemapping,
++            TonemappingBackend = options.TonemappingBackend,
+             EnableVppTonemapping = options.EnableVppTonemapping,
+             EnableVideoToolboxTonemapping = options.EnableVideoToolboxTonemapping,
+             TonemappingAlgorithm = options.TonemappingAlgorithm,
+@@ -231,6 +232,7 @@ public static class ConfigurationMapper
+             VaapiDevice = dto.VaapiDevice,
+             QsvDevice = dto.QsvDevice,
+             EnableTonemapping = dto.EnableTonemapping,
++            TonemappingBackend = dto.TonemappingBackend,
+             EnableVppTonemapping = dto.EnableVppTonemapping,
+             EnableVideoToolboxTonemapping = dto.EnableVideoToolboxTonemapping,
+             TonemappingAlgorithm = dto.TonemappingAlgorithm,
+diff --git a/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs b/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs
+index f3382b2d51..811ceab7f5 100644
+--- a/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs
++++ b/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs
+@@ -333,6 +333,12 @@ namespace MediaBrowser.Controller.MediaEncoding
+                    && _mediaEncoder.SupportsFilter("flip_vulkan");
+         }
+ 
++        private bool IsVulkanTonemappingSupported()
++        {
++            return _mediaEncoder.SupportsHwaccel("vulkan")
++                   && _mediaEncoder.SupportsFilter("libplacebo");
++        }
++
+         private bool IsVideoToolboxFullSupported()
+         {
+             return _mediaEncoder.SupportsHwaccel("videotoolbox")
+@@ -1160,8 +1166,26 @@ namespace MediaBrowser.Controller.MediaEncoding
+                     return string.Empty;
+                 }
+ 
++                var useVulkanTonemapping = options.TonemappingBackend == TonemappingBackend.vulkan
++                    && IsVulkanTonemappingSupported()
++                    && IsVulkanHwTonemapAvailable(state, options);
++                if (useVulkanTonemapping)
++                {
++                    // Derive CUDA from the NVIDIA Vulkan device so CUDA/Vulkan image
++                    // transfers use the same GPU context. CUDA cannot import
++                    // multi-plane Vulkan YUV images, so disable them at device creation.
+                 args.Append(GetCudaDeviceArgs(0, CudaAlias))
+-                     .Append(GetFilterHwDeviceArgs(CudaAlias));
++                    .Append(" -init_hw_device vulkan=")
++                    .Append(VulkanAlias)
++                    .Append('@')
++                    .Append(CudaAlias)
++                        .Append(GetFilterHwDeviceArgs(VulkanAlias));
++                }
++                else
++                {
++                    args.Append(GetCudaDeviceArgs(0, CudaAlias))
++                        .Append(GetFilterHwDeviceArgs(CudaAlias));
++                }
+             }
+             else if (optHwaccelType == HardwareAccelerationType.amf)
+             {
+@@ -4090,7 +4114,10 @@ namespace MediaBrowser.Controller.MediaEncoding
+ 
+             var doubleRateDeint = options.DeinterlaceDoubleRate && (state.VideoStream?.ReferenceFrameRate ?? 60) <= 30;
+             var doDeintH2645 = IsDeinterlaceAvailable(state);
+-            var doCuTonemap = IsHwTonemapAvailable(state, options);
++            var doVkTonemap = options.TonemappingBackend == TonemappingBackend.vulkan
++                && IsVulkanTonemappingSupported()
++                && IsVulkanHwTonemapAvailable(state, options);
++            var doCuTonemap = !doVkTonemap && IsHwTonemapAvailable(state, options);
+ 
+             var hasSubs = state.SubtitleStream is not null && ShouldEncodeSubtitle(state);
+             var hasTextSubs = hasSubs && state.SubtitleStream.IsTextSubtitleStream;
+@@ -4111,7 +4138,7 @@ namespace MediaBrowser.Controller.MediaEncoding
+             /* Make main filters for video stream */
+             var mainFilters = new List<string>();
+ 
+-            mainFilters.Add(GetOverwriteColorPropertiesParam(state, doCuTonemap));
++            mainFilters.Add(GetOverwriteColorPropertiesParam(state, doCuTonemap || doVkTonemap));
+ 
+             if (isSwDecoder)
+             {
+@@ -4123,14 +4150,14 @@ namespace MediaBrowser.Controller.MediaEncoding
+                     mainFilters.Add(swDeintFilter);
+                 }
+ 
+-                var outFormat = doCuTonemap ? "p010le" : "yuv420p";
++                var outFormat = doCuTonemap || doVkTonemap ? "p010le" : "yuv420p";
+                 var swScaleFilter = GetSwScaleFilter(state, options, vidEncoder, swpInW, swpInH, threeDFormat, reqW, reqH, reqMaxW, reqMaxH);
+                 // sw scale
+                 mainFilters.Add(swScaleFilter);
+                 mainFilters.Add($"format={outFormat}");
+ 
+                 // sw => hw
+-                if (doCuTonemap)
++                if (doCuTonemap || doVkTonemap)
+                 {
+                     mainFilters.Add("hwupload=derive_device=cuda");
+                 }
+@@ -4153,21 +4180,32 @@ namespace MediaBrowser.Controller.MediaEncoding
+                 }
+ 
+                 var isRext = IsVideoStreamHevcRext(state);
+-                var outFormat = doCuTonemap ? (isRext ? "p010" : string.Empty) : "yuv420p";
++                var outFormat = doCuTonemap || doVkTonemap ? (isRext ? "p010" : string.Empty) : "yuv420p";
+                 var hwScaleFilter = GetHwScaleFilter("scale", "cuda", outFormat, false, swpInW, swpInH, reqW, reqH, reqMaxW, reqMaxH);
+                 // hw scale
+                 mainFilters.Add(hwScaleFilter);
+             }
+ 
+             // hw tonemap
+-            if (doCuTonemap)
++            if (doVkTonemap)
++            {
++                // CUDA/NVDEC frames can be imported by Vulkan when the Vulkan device
++                // was initialized with disable_multiplane=1. libplacebo performs the
++                // tone map on Vulkan, then the frame is imported back into CUDA for
++                // NVENC or the existing CUDA subtitle overlay path.
++                mainFilters.Add("hwupload=derive_device=vulkan");
++                mainFilters.Add(GetLibplaceboFilter(options, "nv12", true, swpInW, swpInH, reqW, reqH, reqMaxW, reqMaxH, isMjpegEncoder));
++                mainFilters.Add("format=vulkan");
++                mainFilters.Add("hwupload=derive_device=cuda");
++            }
++            else if (doCuTonemap)
+             {
+                 var tonemapFilter = GetHwTonemapFilter(options, "cuda", "yuv420p", isMjpegEncoder);
+                 mainFilters.Add(tonemapFilter);
+             }
+ 
+             var memoryOutput = false;
+-            var isUploadForCuTonemap = isSwDecoder && doCuTonemap;
++            var isUploadForCuTonemap = isSwDecoder && (doCuTonemap || doVkTonemap);
+             if ((isNvDecoder && isSwEncoder) || (isUploadForCuTonemap && hasSubs))
+             {
+                 memoryOutput = true;
+diff --git a/MediaBrowser.Model/Configuration/EncodingOptions.cs b/MediaBrowser.Model/Configuration/EncodingOptions.cs
+index 4d052d8012..269d737e0a 100644
+--- a/MediaBrowser.Model/Configuration/EncodingOptions.cs
++++ b/MediaBrowser.Model/Configuration/EncodingOptions.cs
+@@ -31,6 +31,7 @@ public class EncodingOptions
+         VaapiDevice = "/dev/dri/renderD128";
+         QsvDevice = string.Empty;
+         EnableTonemapping = false;
++        TonemappingBackend = TonemappingBackend.automatic;
+         EnableVppTonemapping = false;
+         EnableVideoToolboxTonemapping = false;
+         TonemappingAlgorithm = TonemappingAlgorithm.bt2390;
+@@ -155,6 +156,11 @@ public class EncodingOptions
+     /// </summary>
+     public bool EnableTonemapping { get; set; }
+ 
++    /// <summary>
++    /// Gets or sets the hardware tone-mapping backend.
++    /// </summary>
++    public TonemappingBackend TonemappingBackend { get; set; }
++
+     /// <summary>
+     /// Gets or sets a value indicating whether VPP tonemapping is enabled.
+     /// </summary>
+diff --git a/MediaBrowser.Model/Configuration/EncodingOptionsDto.cs b/MediaBrowser.Model/Configuration/EncodingOptionsDto.cs
+index 0bc009f402..509e687258 100644
+--- a/MediaBrowser.Model/Configuration/EncodingOptionsDto.cs
++++ b/MediaBrowser.Model/Configuration/EncodingOptionsDto.cs
+@@ -100,6 +100,11 @@ public class EncodingOptionsDto
+     /// </summary>
+     public bool EnableTonemapping { get; set; }
+ 
++    /// <summary>
++    /// Gets or sets the hardware tone-mapping backend.
++    /// </summary>
++    public TonemappingBackend TonemappingBackend { get; set; }
++
+     /// <summary>
+     /// Gets or sets a value indicating whether VPP tonemapping is enabled.
+     /// </summary>
+diff --git a/MediaBrowser.Model/Entities/TonemappingBackend.cs b/MediaBrowser.Model/Entities/TonemappingBackend.cs
+new file mode 100644
+index 0000000000..ad35c74aa0
+--- /dev/null
++++ b/MediaBrowser.Model/Entities/TonemappingBackend.cs
+@@ -0,0 +1,24 @@
++#pragma warning disable SA1300 // Lowercase required for consistent configuration values.
++
++namespace MediaBrowser.Model.Entities;
++
++/// <summary>
++/// Tone-mapping implementation to use when hardware tone mapping is enabled.
++/// </summary>
++public enum TonemappingBackend
++{
++    /// <summary>
++    /// Select the existing hardware-specific implementation automatically.
++    /// </summary>
++    automatic = 0,
++
++    /// <summary>
++    /// Use the CUDA tone-mapping filter on NVIDIA hardware.
++    /// </summary>
++    cuda = 1,
++
++    /// <summary>
++    /// Use Vulkan with libplacebo on NVIDIA hardware.
++    /// </summary>
++    vulkan = 2
++}
+-- 
+2.56.1
+

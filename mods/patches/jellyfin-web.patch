@@ -1,0 +1,72 @@
+From c92c303b309fb53aa7d34bb962071ddf354f7332 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local>
+Date: Sat, 5 Dec 2026 17:41:40 +0100
+Subject: [PATCH] Add Vulkan tone mapping selector
+
+---
+ .../dashboard/routes/playback/transcoding.tsx     | 15 +++++++++++++++
+ src/strings/en-us.json                            |  5 +++++
+ src/strings/en_US.json                            |  5 +++++
+ 3 files changed, 25 insertions(+)
+
+diff --git a/src/apps/dashboard/routes/playback/transcoding.tsx b/src/apps/dashboard/routes/playback/transcoding.tsx
+index 7d03eeadf4..934752e0e3 100644
+--- a/src/apps/dashboard/routes/playback/transcoding.tsx
++++ b/src/apps/dashboard/routes/playback/transcoding.tsx
+@@ -487,6 +487,21 @@ export const Component = () => {
+                                         </FormControl>
+                                     )}
+ 
++                                    {hardwareAccelType === 'nvenc' && config.EnableTonemapping && (
++                                        <TextField
++                                            name='TonemappingBackend'
++                                            select
++                                            label={globalize.translate('LabelTonemappingBackend')}
++                                            value={(config as EncodingOptions & { TonemappingBackend?: string }).TonemappingBackend ?? 'automatic'}
++                                            onChange={onConfigChange}
++                                            helperText={globalize.translate('TonemappingBackendHelp')}
++                                        >
++                                            <MenuItem value='automatic'>{globalize.translate('TonemappingBackendAutomatic')}</MenuItem>
++                                            <MenuItem value='cuda'>{globalize.translate('TonemappingBackendCuda')}</MenuItem>
++                                            <MenuItem value='vulkan'>{globalize.translate('TonemappingBackendVulkan')}</MenuItem>
++                                        </TextField>
++                                    )}
++
+                                     <TextField
+                                         name='TonemappingAlgorithm'
+                                         select
+diff --git a/src/strings/en-us.json b/src/strings/en-us.json
+index d3d75fc66d..f7d906e82e 100755
+--- a/src/strings/en-us.json
++++ b/src/strings/en-us.json
+@@ -329,6 +329,11 @@
+     "EnableThemeSongsHelp": "Play the theme songs in background while browsing the library.",
+     "EnableThemeVideosHelp": "Play theme videos in the background while browsing the library.",
+     "EnableTonemapping": "Enable Tone mapping",
++    "LabelTonemappingBackend": "Tone mapping backend",
++    "TonemappingBackendHelp": "Automatic keeps Jellyfin's current hardware-specific choice. Vulkan uses libplacebo for NVIDIA HDR tone mapping and requires Vulkan and libplacebo support in FFmpeg.",
++    "TonemappingBackendAutomatic": "Automatic",
++    "TonemappingBackendCuda": "CUDA",
++    "TonemappingBackendVulkan": "Vulkan (libplacebo)",
+     "EnableTrueHd": "Enable TrueHD",
+     "EnableTrueHdHelp": "Only enable if your device supports TrueHD or is connected to a compatible audio receiver, otherwise it may cause playback failure.",
+     "EncoderPresetHelp": "Pick a faster value to improve performance, or a slower value to improve quality.",
+diff --git a/src/strings/en_US.json b/src/strings/en_US.json
+index 03a6e3ed3b..f027d8fef7 100644
+--- a/src/strings/en_US.json
++++ b/src/strings/en_US.json
+@@ -329,6 +329,11 @@
+     "EnableThemeSongsHelp": "Play the theme songs in background while browsing the library.",
+     "EnableThemeVideosHelp": "Play theme videos in the background while browsing the library.",
+     "EnableTonemapping": "Enable Tone mapping",
++    "LabelTonemappingBackend": "Tone mapping backend",
++    "TonemappingBackendHelp": "Automatic keeps Jellyfin's current hardware-specific choice. Vulkan uses libplacebo for NVIDIA HDR tone mapping and requires Vulkan and libplacebo support in FFmpeg.",
++    "TonemappingBackendAutomatic": "Automatic",
++    "TonemappingBackendCuda": "CUDA",
++    "TonemappingBackendVulkan": "Vulkan (libplacebo)",
+     "EnableTrueHd": "Enable TrueHD",
+     "EnableTrueHdHelp": "Only enable if your device supports TrueHD or is connected to a compatible audio receiver, otherwise it may cause playback failure.",
+     "EncoderPresetHelp": "Pick a faster value to improve performance, or a slower value to improve quality.",
+-- 
+2.56.1
+

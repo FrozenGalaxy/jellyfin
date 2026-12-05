@@ -1,0 +1,120 @@
+# Local, side-by-side Jellyfin FFmpeg package based on the ffmpeg-git AUR
+# checkout. Codec libraries are built privately and statically; OS, display,
+# audio, and hardware APIs remain dynamic so their host drivers/services work.
+pkgname=ffmpeg-git-jellyfin
+pkgver=9.2.r129527.gaf5109d99c
+pkgrel=5
+pkgdesc='Bleeding-edge FFmpeg Git for Jellyfin with static codec libraries and NVENC/NVDEC'
+arch=('x86_64')
+url='https://ffmpeg.org/'
+license=('GPL-3.0-or-later' 'LicenseRef-nonfree')
+depends=(
+  alsa-lib
+  curl
+  gcc-libs
+  glibc
+  libdrm
+  libpulse
+  libunwind
+  libva
+  libvdpau
+  libx11
+  libxcb
+  libxext
+  libxv
+  sndio)
+makedepends=('git' 'curl' 'python' 'meson' 'ninja' 'rust' 'libx11' 'libxext' 'gcc14')
+optdepends=(
+  'nvidia-580xx-utils: NVENC/NVDEC driver libraries for the Quadro P400'
+  'nvidia-utils: NVENC/NVDEC driver libraries for supported NVIDIA GPUs')
+
+# Deliberately has no provides/conflicts for ffmpeg, libavcodec, or x264.
+# This installs only the Jellyfin executable pair and does not replace system
+# FFmpeg or system codec libraries.
+source=(
+  'ffmpeg::git+https://git.ffmpeg.org/ffmpeg.git'
+  'build-script::git+https://github.com/markus-perl/ffmpeg-build-script.git#commit=987eb3ece18622fd115a0a4232d7b2ea6e5e1cfe'
+  '040-ffmpeg-add-av_stream_get_first_dts-for-chromium.patch'
+  'ffmpeg-build-script-jellyfin.patch'
+  'jellyfin-ffmpeg-version.patch'
+  'jellyfin-cuda-tonemap.patch'
+  'jellyfin-cuda-cxx14.patch'
+  'jellyfin-dither-matrix.patch')
+sha256sums=(
+  'SKIP'
+  'SKIP'
+  '141981e5596b6f7031825f117036fe152121c255ea3be7b3baf8871a87f64599'
+  'acbdabd774183b497532a00d7fced3d90e54faefbb0917b16428614746629d40'
+  'ab8cb614ae9f5e4478e35aa13a65ba6c02a5f3eeb3c84a27e3cd27d3cfd62cda'
+  '884e084299c3b652e80a44bc441f95531c2899c9b7be4690f43dbba2c6fa920a'
+  '48fdba8ccf05c434dfab7a495d6f06f72d43f7bb5fde978a55021bc733829de3'
+  '39349e5ef1bcf19ce02ff6ed4080c084beb2b079dd0abfa6a2c1e70e7bb92119')
+
+pkgver() {
+  printf '%s.r%s.g%s' \
+    "$(git -C ffmpeg describe --tags --long | awk -F'-' '{ sub(/^n/, "", $1); print $1 }')" \
+    "$(git -C ffmpeg describe --tags --match 'N' | awk -F'-' '{ print $2 }')" \
+    "$(git -C ffmpeg rev-parse --short HEAD)"
+}
+
+prepare() {
+  patch -d ffmpeg -Np1 -i "${srcdir}/040-ffmpeg-add-av_stream_get_first_dts-for-chromium.patch"
+  patch -d ffmpeg -Np1 -i "${srcdir}/jellyfin-dither-matrix.patch"
+  patch -d ffmpeg -Np1 -i "${srcdir}/jellyfin-cuda-tonemap.patch"
+  patch -d ffmpeg -Np1 -i "${srcdir}/jellyfin-cuda-cxx14.patch"
+  patch -d ffmpeg -Np1 -i "${srcdir}/jellyfin-ffmpeg-version.patch"
+  patch -d build-script -Np1 -i "${srcdir}/ffmpeg-build-script-jellyfin.patch"
+}
+
+build() {
+  cd build-script
+
+  # NUMJOBS controls the helper's own parallelism. Override with
+  # FFMPEG_BUILD_JOBS when compiling on a memory-constrained host.
+  export NUMJOBS="${FFMPEG_BUILD_JOBS:-$(nproc)}"
+  export FFMPEG_SOURCE_DIR_OVERRIDE="${srcdir}/ffmpeg"
+
+  # Use an isolated Pascal-capable CUDA 12.8 toolkit and GCC 14 as its host
+  # compiler. CUDA 12.9 emitted PTX that the installed R580 driver rejected.
+  export CUDA_HOME="${CUDA_TOOLKIT_ROOT:-${startdir}/.toolchains/cuda-12.8.1}"
+  [[ -x "${CUDA_HOME}/bin/nvcc" ]] || {
+    printf 'CUDA 12.8.1 nvcc not found at %s; restore it using mods/docs/ffmpeg-cuda-build.md\n' \
+      "${CUDA_HOME}" >&2
+    return 1
+  }
+  export PATH="${CUDA_HOME}/bin:${PATH}"
+  export NVCC_CCBIN="/usr/bin/g++-14"
+  command -v "${NVCC_CCBIN}" >/dev/null || {
+    printf 'CUDA 12.8 requires its supported host compiler; not found: %s\n' \
+      "${NVCC_CCBIN}" >&2
+    return 1
+  }
+
+  # This recipe targets the Quadro P400 (compute capability 6.1). Do not let
+  # the helper silently fall back to compute_75 on CUDA 13+, which creates
+  # CUDA filter PTX that this card and its legacy driver cannot run.
+  export CUDA_COMPUTE_CAPABILITY=61
+
+  # Jellyfin's version parser reads a numeric version from the banner. FFmpeg
+  # Git snapshots otherwise report N-<commit>, which Jellyfin treats as an
+  # unknown version and downgrades to its 4.4 library-version fallback. The
+  # AUR pkgver carries the current development major/minor (for example 9.2),
+  # so advertise the matching next release number and keep Jellyfin's suffix.
+  export JELLYFIN_FFMPEG_VERSION="${pkgver%%.r*}.0"
+
+  # Do not use --full-static: NVIDIA's encode/decode implementation is loaded
+  # from the installed driver at runtime. Third-party codec libraries remain
+  # statically linked into FFmpeg and isolated from Arch's system libraries.
+  ./build-ffmpeg \
+    --build \
+    --ffmpeg-version=snapshot \
+    --enable-gpl-and-non-free \
+    --skip-install
+}
+
+package() {
+  install -Dm755 "${srcdir}/build-script/workspace/bin/ffmpeg" \
+    "${pkgdir}/usr/lib/jellyfin-ffmpeg/ffmpeg"
+  install -Dm755 "${srcdir}/build-script/workspace/bin/ffprobe" \
+    "${pkgdir}/usr/lib/jellyfin-ffmpeg/ffprobe"
+}

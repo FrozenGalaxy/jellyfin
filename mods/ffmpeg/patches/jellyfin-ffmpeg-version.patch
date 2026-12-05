@@ -1,0 +1,16 @@
+diff --git a/ffbuild/version.sh b/ffbuild/version.sh
+index 12ea39f..a8ca2cc 100755
+--- a/ffbuild/version.sh
++++ b/ffbuild/version.sh
+@@ -3,6 +3,11 @@
+ 
+ # Usage: version.sh <ffmpeg-root-dir> <output-version.h> <extra-version>
+ 
++# Jellyfin needs a numeric release-style version to select compatible options.
++if test -n "$JELLYFIN_FFMPEG_VERSION"; then
++    revision="$JELLYFIN_FFMPEG_VERSION"
++fi
++
+ # check for git short hash
+ if ! test "$revision"; then
+     if (cd "$1" && grep git RELEASE 2> /dev/null >/dev/null) ; then
