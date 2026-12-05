@@ -51,6 +51,15 @@ replace system x264/x265 libraries. The application dynamically links host
 system/driver libraries, while its codec libraries are built privately and
 statically.
 
+As of 2026-12-05, the installed `ffmpeg-git-jellyfin` package is still
+`9.2.r129527.gaf5109d99c-1`; its version banner says `9.2.0-Jellyfin`, but it
+does **not** contain `tonemap_cuda`. The corrected `pkgrel=5` archive was built
+from the already-verified FFmpeg build tree and its embedded binary was
+rechecked with the P400/R580 CUDA and Vulkan smoke transcodes. That archive is
+at `/opt/codex/ffmpeg-git/ffmpeg-git-jellyfin-9.2.r129527.gaf5109d99c-5-x86_64.pkg.tar.zst`
+and has not been installed. Check the filter list rather than relying on the
+version banner when confirming an installation.
+
 Verify the produced binary before considering any package installation:
 
 ```sh
